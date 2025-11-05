@@ -3,6 +3,11 @@ set(EXTCPPSRC
 	external/afsk_rx/main.cpp
 	external/afsk_rx/ui_afsk_rx.cpp
 
+	#outdoor - optimized multi-sensor app (BMP280 + QMC5883P)
+	external/outdoor/main.cpp
+	external/outdoor/ui_outdoor.cpp
+	external/outdoor/i2cdev_qmc5883p.cpp
+
 	#calculator  632 bytes
 	external/calculator/main.cpp
 	external/calculator/ui_calculator.cpp
@@ -268,6 +273,7 @@ set(EXTCPPSRC
 
 set(EXTAPPLIST
 	afsk_rx
+	outdoor
 	calculator
 	font_viewer
 	blespam
