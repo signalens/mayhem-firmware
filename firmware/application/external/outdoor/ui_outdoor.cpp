@@ -47,19 +47,48 @@ OutdoorView::OutdoorView(NavigationView& nav)
         nav.pop();
     };
 
-    // Initialize QMC5883P compass sensor
-    if (qmc5883p_.init()) {
-        // Show chip ID for debugging
-        uint8_t chip_id = qmc5883p_.get_chip_id();
-        text_compass_status.set("ID:0x" + to_string_hex(chip_id, 2));
-    } else {
-        // Show chip ID even on failure to debug I2C issues
-        uint8_t chip_id = qmc5883p_.get_chip_id();
-        text_compass_status.set("Fail:0x" + to_string_hex(chip_id, 2));
+    // Quick check of common I2C addresses only
+    std::string scan_result = "Scan:";
+    uint8_t test_addrs[] = {0x0D, 0x1E, 0x36, 0x76, 0x77};
+    uint8_t found_count = 0;
+
+    for (uint8_t i = 0; i < 5; i++) {
+        if (portapack::i2c0.probe(test_addrs[i], 50)) {
+            scan_result += to_string_hex(test_addrs[i], 2);
+            scan_result += " ";
+            found_count++;
+        }
+    }
+
+    if (found_count == 0) {
+        scan_result = "Scan:NONE";
     }
 
     // Enable I2C device scanning for BMP280
     i2cdev::I2CDevManager::set_autoscan_interval(2);
+
+    // Initialize QMC5883P compass sensor
+    uint8_t chip_id = 0;
+    uint8_t detected_addr = 0;
+    uint8_t diag_code = 0;
+    if (qmc5883p_.init()) {
+        // Show chip ID and address for debugging
+        chip_id = qmc5883p_.get_chip_id();
+        detected_addr = qmc5883p_.get_detected_addr();
+        text_compass_status.set("OK @" + to_string_hex(detected_addr, 2) +
+                                " ID:" + to_string_hex(chip_id, 2));
+    } else {
+        // Show scan result + diagnostic
+        chip_id = qmc5883p_.get_chip_id();
+        detected_addr = qmc5883p_.get_detected_addr();
+        diag_code = qmc5883p_.get_diag_code();
+
+        // Show what we found on bus
+        text_compass_status.set(scan_result);
+        text_heading.set("Err:" + to_string_hex(diag_code, 2));
+        text_direction.set("@" + to_string_hex(detected_addr, 2) +
+                          " ID:" + to_string_hex(chip_id, 2));
+    }
 
     // Set up periodic compass polling
     signal_token_tick_second = rtc_time::signal_tick_second += [this]() {
@@ -159,7 +188,8 @@ void OutdoorView::poll_compass() {
     static uint8_t poll_count = 0;
 
     if (!qmc5883p_.is_detected()) {
-        text_compass_status.set("Not detected");
+        // Don't overwrite the diagnostic message from init - just return
+        // The init already set a detailed error message
         return;
     }
 

@@ -377,11 +377,13 @@ void SystemStatusView::refresh() {
     if (audio::speaker_disable_supported() && !pmem::ui_hide_speaker()) status_icons.add(&toggle_speaker);
 
     if (!pmem::ui_hide_fake_brightness()) status_icons.add(&button_fake_brightness);
-    if (battery::BatteryManagement::isDetected()) {
+
+    const bool battery_available = battery::BatteryManagement::isDetected() || batt_was_inited;
+    if (battery_available) {
         batt_was_inited = true;
         if (!pmem::ui_hide_battery_icon()) {
             status_icons.add(&battery_icon);
-        };
+        }
         if (!pmem::ui_hide_numeric_battery()) {
             status_icons.add(&battery_text);
         }

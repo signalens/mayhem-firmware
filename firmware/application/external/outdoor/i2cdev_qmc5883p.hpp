@@ -28,7 +28,10 @@
 namespace ui::external_app::outdoor {
 
 // QMC5883P I2C Address
+// Standard QMC5883L address is 0x0D (7-bit)
+// Some variants may use 0x1C
 #define QMC5883P_ADDR 0x0D
+#define QMC5883P_ADDR_ALT 0x1C
 
 // QMC5883P Register defines
 #define QMC5883P_REG_XOUT_L 0x00    //!< X-axis data low byte
@@ -77,6 +80,19 @@ class QMC5883P {
     // Get last chip ID read for debugging
     uint8_t get_chip_id() const { return last_chip_id_; }
 
+    // Get the detected I2C address
+    uint8_t get_detected_addr() const { return addr_; }
+
+    // Get diagnostic code for debugging
+    // 0x00=not init, 0x01=scan fail, 0x02=chipid fail, 0x03=config fail, 0xFF=success
+    uint8_t get_diag_code() const { return diag_code_; }
+
+    // Test raw I2C communication
+    bool test_i2c_comm();
+
+    // Scan for device at different addresses
+    uint8_t scan_for_device();
+
     // Read current heading (0-359 degrees)
     uint16_t read_heading();
 
@@ -87,6 +103,8 @@ class QMC5883P {
     I2C& i2c_;
     bool detected_ = false;
     uint8_t last_chip_id_ = 0;
+    uint8_t addr_ = QMC5883P_ADDR;  // Store the actual working address
+    uint8_t diag_code_ = 0x00;      // Diagnostic code for debugging
 
     void configure();
 

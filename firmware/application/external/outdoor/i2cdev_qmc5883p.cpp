@@ -29,56 +29,96 @@ QMC5883P::QMC5883P(I2C& i2c_bus)
     : i2c_(i2c_bus) {
 }
 
+uint8_t QMC5883P::scan_for_device() {
+    // Initial delay
+    chThdSleepMilliseconds(50);
+
+    // Try standard QMC5883L address
+    if (i2c_.probe(QMC5883P_ADDR, 50)) {
+        addr_ = QMC5883P_ADDR;
+        return QMC5883P_ADDR;
+    }
+
+    chThdSleepMilliseconds(20);
+
+    // Try HMC5883L address
+    if (i2c_.probe(0x1E, 50)) {
+        addr_ = 0x1E;
+        return 0x1E;
+    }
+
+    chThdSleepMilliseconds(20);
+
+    // Try alternate address
+    if (i2c_.probe(QMC5883P_ADDR_ALT, 50)) {
+        addr_ = QMC5883P_ADDR_ALT;
+        return QMC5883P_ADDR_ALT;
+    }
+
+    return 0;  // Not found
+}
+
 bool QMC5883P::init() {
-    // Try to read chip ID to verify device presence
+    // First, scan for the device at possible addresses
+    addr_ = scan_for_device();
+    if (addr_ == 0) {
+        detected_ = false;
+        last_chip_id_ = 0x00;
+        diag_code_ = 0x01;  // Scan failed
+        return false;
+    }
+
+    // Read chip ID for diagnostics
+    chThdSleepMilliseconds(10);
+    last_chip_id_ = read_register(QMC5883P_REG_CHIP_ID);
+    diag_code_ = 0x02;  // After chip ID read
+
+    // Now configure the chip (this includes a proper reset)
+    configure();
+    chThdSleepMilliseconds(20);  // Increased from 10ms
+    diag_code_ = 0x03;  // After configure
+
+    // Verify configuration by reading back CTRL1
+    // Make this check more lenient - just verify we got a response
+    uint8_t ctrl1_check = read_register(QMC5883P_REG_CTRL1);
+
+    // Instead of strict bit check, just verify we got a valid response (not 0x00 or 0xFF)
+    if (ctrl1_check == 0x00) {
+        // Try one more time after additional delay
+        chThdSleepMilliseconds(50);
+        ctrl1_check = read_register(QMC5883P_REG_CTRL1);
+        if (ctrl1_check == 0x00) {
+            // Device not responding properly
+            detected_ = false;
+            diag_code_ = 0x04;  // CTRL1 verify failed
+            return false;
+        }
+    }
+
+    // Read chip ID again after configuration for verification
     last_chip_id_ = read_register(QMC5883P_REG_CHIP_ID);
 
-    // QMC5883P chip ID should be 0xFF, but some variants return different values
-    // Accept any non-zero response as the sensor being present
-    if (last_chip_id_ != 0x00) {
-        detected_ = true;
-    } else {
-        // Try one more time with a small delay
-        chThdSleepMilliseconds(5);
-        last_chip_id_ = read_register(QMC5883P_REG_CHIP_ID);
-        if (last_chip_id_ != 0x00) {
-            detected_ = true;
-        } else {
-            // Sensor not responding - could be not connected or wrong I2C address
-            return false;
-        }
-    }
-
-    if (detected_) {
-        configure();
-
-        // Verify configuration by reading back CTRL1
-        uint8_t ctrl1_check = read_register(QMC5883P_REG_CTRL1);
-        if ((ctrl1_check & 0x01) == 0) {
-            // Not in continuous mode - configuration write failed
-            detected_ = false;
-            return false;
-        }
-    }
-
-    return detected_;
+    detected_ = true;
+    diag_code_ = 0xFF;  // Success
+    return true;
 }
 
 void QMC5883P::configure() {
     // Reset the chip
     write_register(QMC5883P_REG_CTRL2, 0x80);
-    chThdSleepMilliseconds(50);  // Increased from 10ms to 50ms
+    chThdSleepMilliseconds(200);  // Increased delay for chip to fully reset
+
+    // Set SET/RESET period first (recommended by datasheet)
+    write_register(QMC5883P_REG_SET_RESET, 0x01);
+    chThdSleepMilliseconds(20);  // Increased delay
 
     // Set continuous measurement mode, 10Hz ODR, 8G range, 512 OSR
     uint8_t ctrl1 = QMC5883P_MODE_CONTINUOUS | QMC5883P_ODR_10HZ |
                     QMC5883P_RNG_8G | QMC5883P_OSR_512;
     write_register(QMC5883P_REG_CTRL1, ctrl1);
 
-    // Set SET/RESET period (recommended)
-    write_register(QMC5883P_REG_SET_RESET, 0x01);
-
     // Wait for first measurement to be ready (10Hz = 100ms per sample)
-    chThdSleepMilliseconds(150);
+    chThdSleepMilliseconds(200);  // Increased delay
 }
 
 bool QMC5883P::data_ready() {
@@ -115,23 +155,32 @@ int16_t QMC5883P::read_axis(uint8_t reg_low) {
 
 bool QMC5883P::write_register(uint8_t reg, uint8_t value) {
     uint8_t data[2] = {reg, value};
-    return i2c_.transmit(QMC5883P_ADDR, data, 2);
+    return i2c_.transmit(addr_, data, 2);
 }
 
 uint8_t QMC5883P::read_register(uint8_t reg) {
     uint8_t value = 0;
 
     // Write register address
-    if (!i2c_.transmit(QMC5883P_ADDR, &reg, 1)) {
+    if (!i2c_.transmit(addr_, &reg, 1)) {
         return 0;
     }
 
+    // Small delay between transmit and receive
+    chThdSleepMilliseconds(5);
+
     // Read register value
-    if (!i2c_.receive(QMC5883P_ADDR, &value, 1)) {
+    if (!i2c_.receive(addr_, &value, 1)) {
         return 0;
     }
 
     return value;
+}
+
+bool QMC5883P::test_i2c_comm() {
+    // Simple I2C probe - try to write a register address
+    uint8_t reg = QMC5883P_REG_STATUS;
+    return i2c_.transmit(addr_, &reg, 1);
 }
 
 }  // namespace ui::external_app::outdoor

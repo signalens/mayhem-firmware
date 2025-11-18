@@ -2,6 +2,7 @@
 #include "portapack.hpp"
 #include "i2cdev_max17055.hpp"
 #include "i2cdev_ads1110.hpp"
+#include "i2cdev_ip5306.hpp"
 
 namespace battery {
 
@@ -17,6 +18,8 @@ bool BatteryManagement::isDetected() {
     auto dev = i2cdev::I2CDevManager::get_dev_by_model(I2CDEVMDL_MAX17055);
     if (dev) return true;
     dev = i2cdev::I2CDevManager::get_dev_by_model(I2CDEVMDL_ADS1110);
+    if (dev) return true;
+    dev = i2cdev::I2CDevManager::get_dev_by_model(I2CDEVMDL_IP5306);
     if (dev) return true;
     return false;
 }
@@ -42,6 +45,12 @@ void BatteryManagement::getBatteryInfo(uint8_t& valid_mask, uint8_t& percent, ui
         percent = calc_percent_voltage(voltage);
         valid_mask = 1;
         return;
+    }
+    dev = i2cdev::I2CDevManager::get_dev_by_model(I2CDEVMDL_IP5306);
+    if (dev) {
+        if (((i2cdev::I2cDev_IP5306*)dev)->getBatteryInfo(valid_mask, percent, voltage, current)) {
+            return;
+        }
     }
 
     valid_mask = 0;

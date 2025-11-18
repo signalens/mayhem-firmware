@@ -30,6 +30,7 @@
 #include "i2cdev_sht3x.hpp"
 #include "i2cdev_max17055.hpp"
 #include "i2cdev_ads1110.hpp"
+#include "i2cdev_ip5306.hpp"
 #include "i2cdev_bh1750.hpp"
 #include "i2cdev_ppmod.hpp"
 #include "i2cdev_sht4x.hpp"
@@ -86,6 +87,11 @@ bool I2CDevManager::found(uint8_t addr) {
 
     if (!item.dev && (addr == I2CDEV_ADS1110_ADDR_1)) {
         item.dev = std::make_unique<I2cDev_ADS1110>();
+        if (!item.dev->init(addr)) item.dev = nullptr;
+    }
+
+    if (!item.dev && (addr == I2CDEV_IP5306_ADDR_1)) {
+        item.dev = std::make_unique<I2cDev_IP5306>();
         if (!item.dev->init(addr)) item.dev = nullptr;
     }
 
